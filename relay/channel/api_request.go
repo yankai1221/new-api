@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -160,10 +161,33 @@ func applyHeaderOverridePlaceholders(template string, c *gin.Context, apiKey str
 	return template, true, nil
 }
 
+// applyRelayIdentityPlaceholders 把渠道配置里的调用者身份占位符替换成服务端已鉴权的值。
+// 这些值来自令牌鉴权结果，客户端无法伪造；只用于渠道管理员自己写的模板，
+// 不能用于 {client_header:...} 取回的客户端内容。
+//   - {user_id}:  调用者的用户 ID
+//   - {token_id}: 调用者使用的令牌 ID
+//   - {group}:    本次请求实际使用的分组
+func applyRelayIdentityPlaceholders(template string, info *common.RelayInfo) string {
+	if info == nil || !strings.Contains(template, "{") {
+		return template
+	}
+	if strings.Contains(template, "{user_id}") {
+		template = strings.ReplaceAll(template, "{user_id}", strconv.Itoa(info.UserId))
+	}
+	if strings.Contains(template, "{token_id}") {
+		template = strings.ReplaceAll(template, "{token_id}", strconv.Itoa(info.TokenId))
+	}
+	if strings.Contains(template, "{group}") {
+		template = strings.ReplaceAll(template, "{group}", info.UsingGroup)
+	}
+	return template
+}
+
 // processHeaderOverride applies channel header overrides, with placeholder substitution.
 // Supported placeholders:
 //   - {api_key}: resolved to the channel API key
 //   - {client_header:<name>}: resolved to the incoming request header value
+//   - {user_id} / {token_id} / {group}: resolved to the authenticated caller (see applyRelayIdentityPlaceholders)
 //
 // Header passthrough rules (keys only; values are ignored):
 //   - "*": passthrough all incoming headers by name (excluding unsafe headers)
@@ -253,8 +277,12 @@ func processHeaderOverride(info *common.RelayInfo, c *gin.Context) (map[string]s
 		if !ok {
 			return nil, types.NewError(nil, types.ErrorCodeChannelHeaderOverrideInvalid)
 		}
-		if info.IsChannelTest && strings.HasPrefix(strings.TrimSpace(str), clientHeaderPlaceholderPrefix) {
+		isClientHeaderValue := strings.HasPrefix(strings.TrimSpace(str), clientHeaderPlaceholderPrefix)
+		if info.IsChannelTest && isClientHeaderValue {
 			continue
+		}
+		if !isClientHeaderValue {
+			str = applyRelayIdentityPlaceholders(str, info)
 		}
 
 		value, include, err := applyHeaderOverridePlaceholders(str, c, info.ApiKey)
@@ -546,6 +574,13 @@ func DoTaskApiRequest(a TaskAdaptor, c *gin.Context, info *common.RelayInfo, req
 	if err != nil {
 		return nil, fmt.Errorf("setup request header failed: %w", err)
 	}
+	// 与普通转发一致：在适配器设置完默认请求头后应用渠道的 Header Override。
+	// 没有配置 Header Override 的渠道得到空 map，行为不变。
+	headerOverride, err := processHeaderOverride(info, c)
+	if err != nil {
+		return nil, err
+	}
+	applyHeaderOverrideToRequest(req, headerOverride)
 	resp, err := doRequest(c, req, info)
 	if err != nil {
 		return nil, fmt.Errorf("do request failed: %w", err)
