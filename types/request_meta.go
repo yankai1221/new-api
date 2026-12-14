@@ -27,6 +27,9 @@ type TokenCountMeta struct {
 	MaxTokens     int         `json:"max_tokens,omitempty"`     // Maximum tokens allowed in the request
 
 	ImagePriceRatio float64 `json:"image_ratio,omitempty"` // Ratio for image size, if applicable
+	// 图片请求的 size，用于分档价格（见 ratio_setting/tier_price.go）
+	IsImageRequest bool   `json:"-"`
+	ImageSize      string `json:"-"`
 	//IsStreaming   bool        `json:"is_streaming,omitempty"`   // Indicates if the request is streaming
 }
 

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"math"
 	"mime/multipart"
 	"net/http"
 	"net/textproto"
@@ -18,9 +19,11 @@ import (
 	taskcommon "github.com/QuantumNous/new-api/relay/channel/task/taskcommon"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 
 	"github.com/gin-gonic/gin"
 	"github.com/pkg/errors"
+	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
 )
 
@@ -91,7 +94,82 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 	if info.Action == constant.TaskActionRemix {
 		return validateRemixRequest(c)
 	}
-	return relaycommon.ValidateMultipartDirect(c, info)
+	if taskErr = relaycommon.ValidateMultipartDirect(c, info); taskErr != nil {
+		return taskErr
+	}
+	return resolveVideoTier(c, info)
+}
+
+const (
+	ctxKeyVideoSeconds   = "sora_video_seconds"
+	ctxKeyVideoTierRatio = "sora_video_tier_ratio"
+)
+
+// readVideoExtraFields 读取 TaskSubmitReq 里没有的字段：resolution / video_resolution / duration_seconds。
+func readVideoExtraFields(c *gin.Context) (resolution string, durationSeconds int) {
+	contentType := c.GetHeader("Content-Type")
+	get := func(key string) string { return "" }
+	if strings.HasPrefix(contentType, "application/json") {
+		storage, err := common.GetBodyStorage(c)
+		if err != nil {
+			return "", 0
+		}
+		body, err := storage.Bytes()
+		if err != nil {
+			return "", 0
+		}
+		get = func(key string) string { return gjson.GetBytes(body, key).String() }
+	} else if strings.Contains(contentType, "multipart/form-data") {
+		form, err := common.ParseMultipartFormReusable(c)
+		if err != nil {
+			return "", 0
+		}
+		get = func(key string) string {
+			if v := form.Value[key]; len(v) > 0 {
+				return v[0]
+			}
+			return ""
+		}
+	}
+	resolution = strings.TrimSpace(get("resolution"))
+	if resolution == "" {
+		resolution = strings.TrimSpace(get("video_resolution"))
+	}
+	if v, err := strconv.ParseFloat(strings.TrimSpace(get("duration_seconds")), 64); err == nil && v > 0 {
+		durationSeconds = int(math.Ceil(v))
+	}
+	return resolution, durationSeconds
+}
+
+// resolveVideoTier 计算视频秒数；模型配了分辨率档位价格时校验分辨率并算出倍率。
+// 参数不合法直接拒绝（此时还没有预扣费）。
+func resolveVideoTier(c *gin.Context, info *relaycommon.RelayInfo) *dto.TaskError {
+	req, err := relaycommon.GetTaskRequest(c)
+	if err != nil {
+		return nil
+	}
+	resolution, durationSeconds := readVideoExtraFields(c)
+	seconds, _ := strconv.Atoi(req.Seconds)
+	if seconds <= 0 {
+		seconds = req.Duration
+	}
+	if seconds <= 0 {
+		seconds = durationSeconds
+	}
+	c.Set(ctxKeyVideoSeconds, seconds)
+
+	modelName := info.OriginModelName
+	if modelName == "" {
+		modelName = req.Model
+	}
+	ratio, _, configured, tierErr := ratio_setting.ResolveVideoTierRatio(modelName, resolution, seconds)
+	if tierErr != nil {
+		return service.TaskErrorWrapperLocal(tierErr, "invalid_request", http.StatusBadRequest)
+	}
+	if configured {
+		c.Set(ctxKeyVideoTierRatio, ratio)
+	}
+	return nil
 }
 
 // EstimateBilling 根据用户请求的 seconds 和 size 计算 OtherRatios。
@@ -106,12 +184,25 @@ func (a *TaskAdaptor) EstimateBilling(c *gin.Context, info *relaycommon.RelayInf
 		return nil
 	}
 
-	seconds, _ := strconv.Atoi(req.Seconds)
-	if seconds == 0 {
-		seconds = req.Duration
+	seconds := c.GetInt(ctxKeyVideoSeconds)
+	if seconds <= 0 {
+		seconds, _ = strconv.Atoi(req.Seconds)
+		if seconds == 0 {
+			seconds = req.Duration
+		}
 	}
 	if seconds <= 0 {
 		seconds = 4
+	}
+
+	// 配了分辨率档位价格：基础价 × 秒数 × (档位价/基础价)
+	if v, ok := c.Get(ctxKeyVideoTierRatio); ok {
+		if ratio, ok := v.(float64); ok && ratio > 0 {
+			return map[string]float64{
+				"seconds":    float64(seconds),
+				"resolution": ratio,
+			}
+		}
 	}
 
 	size := req.Size

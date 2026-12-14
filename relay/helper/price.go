@@ -114,6 +114,16 @@ func ModelPriceHelper(c *gin.Context, info *relaycommon.RelayInfo, promptTokens 
 		ratio := modelRatio * groupRatioInfo.GroupRatio
 		preConsumedQuota = int(float64(preConsumedTokens) * ratio)
 	} else {
+		// 图片分档价格：配了“模型名-1K/2K/4K/8K”价格的模型按 size 档位收费
+		if meta.IsImageRequest {
+			tierPrice, _, configured, err := ratio_setting.ResolveImageTierPrice(info.OriginModelName, meta.ImageSize)
+			if err != nil {
+				return types.PriceData{}, err
+			}
+			if configured {
+				modelPrice = tierPrice
+			}
+		}
 		if meta.ImagePriceRatio != 0 {
 			modelPrice = modelPrice * meta.ImagePriceRatio
 		}

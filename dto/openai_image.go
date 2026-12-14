@@ -156,6 +156,8 @@ func (i *ImageRequest) GetTokenCountMeta() *types.TokenCountMeta {
 		CombineText:     i.Prompt,
 		MaxTokens:       1584,
 		ImagePriceRatio: sizeRatio * qualityRatio,
+		IsImageRequest:  true,
+		ImageSize:       i.Size,
 	}
 }
 
