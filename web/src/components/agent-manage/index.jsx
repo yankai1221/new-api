@@ -25,6 +25,7 @@ import {
   Card,
   Empty,
   Input,
+  InputNumber,
   Modal,
   Select,
   Space,
@@ -44,12 +45,15 @@ import {
   timestamp2string,
 } from '../../helpers';
 import AgentDetailDrawer from './AgentDetailDrawer';
+import AgentPurchaseOrders from './AgentPurchaseOrders';
+import AgentProgramSettings from './AgentProgramSettings';
+import { formatYuan } from '../agent/AgentProgram';
 
 const { Text } = Typography;
 const PAGE_SIZE = 10;
 
 const AGENT_STATUS = {
-  1: { text: '待审核', color: 'amber' },
+  1: { text: '待开通', color: 'amber' },
   2: { text: '已通过', color: 'green' },
   3: { text: '已拒绝', color: 'red' },
   4: { text: '已禁用', color: 'grey' },
@@ -72,6 +76,8 @@ const AgentManage = () => {
   const [keyword, setKeyword] = useState('');
 
   const [approvedAgents, setApprovedAgents] = useState([]);
+  const [defaultFee, setDefaultFee] = useState(1098);
+  const [pendingOrders, setPendingOrders] = useState(0);
 
   const [drawerVisible, setDrawerVisible] = useState(false);
   const [drawerAgent, setDrawerAgent] = useState(null);
@@ -141,15 +147,51 @@ const AgentManage = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
 
+  // 默认建站费（代理设置里的金额）与待付款进货订单数
+  useEffect(() => {
+    API.get('/api/agent/apply')
+      .then((res) => {
+        const f = res.data?.data?.program?.fee_amount;
+        if (typeof f === 'number') setDefaultFee(f);
+      })
+      .catch(() => {});
+    API.get('/api/admin/agents/purchases?status=1&p=1&page_size=1')
+      .then((res) => setPendingOrders(res.data?.data?.total || 0))
+      .catch(() => {});
+  }, []);
+
   const approve = (rec) => {
+    let feePaid = defaultFee;
     Modal.confirm({
-      title: t('确认通过'),
-      content: t('确定通过 {{name}} 的代理申请吗？', { name: rec.username }),
+      title: t('确认收费并开通'),
+      content: (
+        <div className='space-y-2'>
+          <div>
+            {t('确认已收到 {{name}} 的建站服务费，并开通代理？', {
+              name: rec.username,
+            })}
+          </div>
+          <div className='flex items-center gap-2'>
+            <span className='text-sm'>{t('实收建站服务费')}</span>
+            <InputNumber
+              defaultValue={defaultFee}
+              min={0}
+              precision={2}
+              prefix='¥'
+              onChange={(v) => (feePaid = Number(v) || 0)}
+              style={{ width: 160 }}
+            />
+          </div>
+        </div>
+      ),
+      okText: t('已收款，开通'),
       onOk: async () => {
         try {
-          const res = await API.post(`/api/admin/agents/${rec.id}/approve`);
+          const res = await API.post(`/api/admin/agents/${rec.id}/approve`, {
+            fee_paid: feePaid,
+          });
           if (res.data.success) {
-            showSuccess(t('已通过'));
+            showSuccess(t('已开通'));
             refreshAll();
           } else showError(res.data.message);
         } catch (e) {
@@ -234,6 +276,61 @@ const AgentManage = () => {
     });
   };
 
+  const removeAgent = (rec) => {
+    const s = rec.stats || {};
+    Modal.confirm({
+      title: t('删除代理'),
+      content: (
+        <div className='space-y-1 text-sm'>
+          <div>
+            {t('确定删除代理 {{name}} 吗？删除后：', { name: rec.username })}
+          </div>
+          <div>
+            ·{' '}
+            {t('名下未使用的卡密（{{n}} 张）全部作废，不能再兑换', {
+              n: s.allocated_unused ?? 0,
+            })}
+          </div>
+          <div>
+            ·{' '}
+            {t('名下 {{n}} 个客户解除归属，余额不受影响', {
+              n: s.user_count ?? 0,
+            })}
+          </div>
+          <div>· {t('待付款的进货订单自动取消')}</div>
+          {rec.stock_quota > 0 && (
+            <div style={{ color: 'var(--semi-color-danger)' }}>
+              ·{' '}
+              {t('进货余额 {{q}} 将清零，如需退款请线下处理', {
+                q: renderQuota(rec.stock_quota),
+              })}
+            </div>
+          )}
+          <div>· {t('进货记录和卡密记录保留，该用户之后可以重新申请')}</div>
+        </div>
+      ),
+      okText: t('确认删除'),
+      okButtonProps: { type: 'danger' },
+      onOk: async () => {
+        try {
+          const res = await API.delete(`/api/admin/agents/${rec.id}`);
+          if (res.data.success) {
+            const d = res.data.data || {};
+            showSuccess(
+              t('已删除：作废卡密 {{c}} 张，解除客户 {{u}} 个', {
+                c: d.disabled_codes || 0,
+                u: d.unbound_users || 0,
+              }),
+            );
+            refreshAll();
+          } else showError(res.data.message);
+        } catch (e) {
+          showError(e.message);
+        }
+      },
+    });
+  };
+
   const openDrawer = (rec) => {
     setDrawerAgent(rec);
     setDrawerVisible(true);
@@ -304,10 +401,18 @@ const AgentManage = () => {
       render: (_, r) => (
         <Space>
           <Button size='small' theme='solid' onClick={() => approve(r)}>
-            {t('通过')}
+            {t('收费开通')}
           </Button>
           <Button size='small' type='danger' onClick={() => reject(r)}>
             {t('拒绝')}
+          </Button>
+          <Button
+            size='small'
+            type='danger'
+            theme='borderless'
+            onClick={() => removeAgent(r)}
+          >
+            {t('删除')}
           </Button>
         </Space>
       ),
@@ -340,6 +445,16 @@ const AgentManage = () => {
       render: (_, r) => r.stats?.user_count ?? 0,
     },
     {
+      title: t('进货余额'),
+      dataIndex: 'stock_quota',
+      render: (v) => renderQuota(v || 0),
+    },
+    {
+      title: t('建站费'),
+      dataIndex: 'fee_paid',
+      render: (v) => (v ? formatYuan(v) : '-'),
+    },
+    {
       title: t('码(总/已用/未用)'),
       render: (_, r) => statsCell(r.stats),
     },
@@ -368,13 +483,21 @@ const AgentManage = () => {
           {r.status === 1 && (
             <>
               <Button size='small' theme='solid' onClick={() => approve(r)}>
-                {t('通过')}
+                {t('收费开通')}
               </Button>
               <Button size='small' type='danger' onClick={() => reject(r)}>
                 {t('拒绝')}
               </Button>
             </>
           )}
+          <Button
+            size='small'
+            type='danger'
+            theme='borderless'
+            onClick={() => removeAgent(r)}
+          >
+            {t('删除')}
+          </Button>
         </Space>
       ),
     },
@@ -402,7 +525,7 @@ const AgentManage = () => {
             itemKey='pending'
             tab={
               <span>
-                {t('待审核')}
+                {t('待开通')}
                 {pendingTotal > 0 && (
                   <Badge count={pendingTotal} className='!ml-2' type='danger' />
                 )}
@@ -435,7 +558,7 @@ const AgentManage = () => {
                 style={{ width: 140 }}
                 optionList={[
                   { label: t('全部状态'), value: 0 },
-                  { label: t('待审核'), value: 1 },
+                  { label: t('待开通'), value: 1 },
                   { label: t('已通过'), value: 2 },
                   { label: t('已拒绝'), value: 3 },
                   { label: t('已禁用'), value: 4 },
@@ -465,6 +588,30 @@ const AgentManage = () => {
               empty={<Empty description={t('暂无代理')} />}
               columns={allColumns}
             />
+          </TabPane>
+          <TabPane
+            itemKey='purchases'
+            tab={
+              <span>
+                {t('进货订单')}
+                {pendingOrders > 0 && (
+                  <Badge
+                    count={pendingOrders}
+                    className='!ml-2'
+                    type='danger'
+                  />
+                )}
+              </span>
+            }
+          >
+            <AgentPurchaseOrders
+              t={t}
+              onChanged={refreshAll}
+              onPendingCount={setPendingOrders}
+            />
+          </TabPane>
+          <TabPane itemKey='settings' tab={t('代理设置')}>
+            <AgentProgramSettings t={t} />
           </TabPane>
         </Tabs>
       </Card>

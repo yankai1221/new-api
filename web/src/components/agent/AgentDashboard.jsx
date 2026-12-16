@@ -22,9 +22,12 @@ import {
   Banner,
   Button,
   Card,
+  DatePicker,
   Empty,
   Form,
   Input,
+  InputNumber,
+  Modal,
   SideSheet,
   Select,
   Space,
@@ -33,6 +36,7 @@ import {
   Tabs,
   TabPane,
   Tag,
+  TextArea,
   Typography,
 } from '@douyinfe/semi-ui';
 import {
@@ -43,6 +47,9 @@ import {
   Ticket,
   Wallet,
   TrendingUp,
+  PackagePlus,
+  Coins,
+  Activity,
 } from 'lucide-react';
 import {
   API,
@@ -51,7 +58,12 @@ import {
   showError,
   showSuccess,
   timestamp2string,
+  downloadTextAsFile,
 } from '../../helpers';
+import { displayAmountToQuota } from '../../helpers/quota';
+import AgentPurchasePanel from './AgentPurchasePanel';
+import AgentStockLogTable from './AgentStockLogTable';
+import { formatYuan } from './AgentProgram';
 
 const { Text, Title, Paragraph } = Typography;
 
@@ -121,6 +133,16 @@ const AgentDashboard = ({ t, onChanged }) => {
   const [redsTotal, setRedsTotal] = useState(0);
   const [redStatus, setRedStatus] = useState('');
   const [exporting, setExporting] = useState(false);
+  const [selectedRedIds, setSelectedRedIds] = useState([]);
+  const [stockLogKey, setStockLogKey] = useState(0);
+
+  // 生成卡密
+  const [genVisible, setGenVisible] = useState(false);
+  const [genLoading, setGenLoading] = useState(false);
+  const [genName, setGenName] = useState('');
+  const [genAmount, setGenAmount] = useState(10);
+  const [genCount, setGenCount] = useState(1);
+  const [genExpired, setGenExpired] = useState(null);
 
   const loadSelf = async () => {
     setSelfLoading(true);
@@ -172,6 +194,7 @@ const AgentDashboard = ({ t, onChanged }) => {
         setReds(data.items || []);
         setRedsTotal(data.total || 0);
         setRedsPage(page);
+        setSelectedRedIds([]);
       } else {
         showError(message);
       }
@@ -267,6 +290,112 @@ const AgentDashboard = ({ t, onChanged }) => {
     }
   };
 
+  const stockQuota = self?.stock_quota || 0;
+  const genQuota = displayAmountToQuota(genAmount);
+  const genTotal = genQuota * (genCount || 0);
+
+  const showKeys = (keys) => {
+    const text = keys.join('\n');
+    Modal.info({
+      title: t('已生成 {{n}} 张卡密', { n: keys.length }),
+      width: 560,
+      content: (
+        <div>
+          <TextArea
+            value={text}
+            autosize={{ minRows: 4, maxRows: 12 }}
+            readOnly
+          />
+          <div className='mt-2 flex gap-2'>
+            <Button icon={<Copy size={14} />} onClick={() => doCopy(text)}>
+              {t('复制全部')}
+            </Button>
+            <Button
+              icon={<Download size={14} />}
+              onClick={() => downloadTextAsFile(text, 'redemption_codes.txt')}
+            >
+              {t('下载 txt')}
+            </Button>
+          </div>
+        </div>
+      ),
+    });
+  };
+
+  const submitGenerate = async () => {
+    if (!genName.trim()) {
+      showError(t('请填写卡密名称'));
+      return;
+    }
+    if (genQuota <= 0) {
+      showError(t('请输入单张面值'));
+      return;
+    }
+    if (!genCount || genCount <= 0) {
+      showError(t('请输入生成数量'));
+      return;
+    }
+    if (genTotal > stockQuota) {
+      showError(t('进货余额不足'));
+      return;
+    }
+    setGenLoading(true);
+    try {
+      const res = await API.post('/api/agent/redemptions/generate', {
+        name: genName.trim(),
+        quota: genQuota,
+        count: parseInt(genCount, 10),
+        expired_time: genExpired ? Math.floor(genExpired.getTime() / 1000) : 0,
+      });
+      if (res.data.success) {
+        setGenVisible(false);
+        showKeys(res.data.data.keys || []);
+        loadSelf();
+        loadReds(1, redStatus);
+        setStockLogKey((k) => k + 1);
+      } else showError(res.data.message);
+    } catch (e) {
+      showError(e.message);
+    } finally {
+      setGenLoading(false);
+    }
+  };
+
+  const voidSelected = () => {
+    if (selectedRedIds.length === 0) {
+      showError(t('请先勾选要作废的未使用卡密'));
+      return;
+    }
+    Modal.confirm({
+      title: t('作废卡密'),
+      content: t(
+        '确定作废选中的 {{n}} 张卡密吗？作废后卡密不能再兑换，面值退回进货余额。',
+        {
+          n: selectedRedIds.length,
+        },
+      ),
+      onOk: async () => {
+        try {
+          const res = await API.post('/api/agent/redemptions/void', {
+            redemption_ids: selectedRedIds,
+          });
+          if (res.data.success) {
+            showSuccess(
+              t('已作废，退回 {{q}}', {
+                q: renderQuota(res.data.data.refunded_quota || 0),
+              }),
+            );
+            loadSelf();
+            loadReds(redsPage, redStatus);
+            setStockLogKey((k) => k + 1);
+          } else showError(res.data.message);
+        } catch (e) {
+          showError(e.message);
+        }
+      },
+    });
+  };
+
   const stats = self?.stats || {};
 
   const overviewTab = (
@@ -279,6 +408,21 @@ const AgentDashboard = ({ t, onChanged }) => {
         <Space vertical style={{ width: '100%' }} spacing='medium'>
           {/* 统计卡片 */}
           <div className='grid grid-cols-2 md:grid-cols-3 gap-3 w-full'>
+            <StatCard
+              icon={<Coins size={20} />}
+              label={t('进货余额（可生成卡密）')}
+              value={renderQuota(stockQuota)}
+            />
+            <StatCard
+              icon={<PackagePlus size={20} />}
+              label={t('累计进货')}
+              value={formatYuan(self?.total_purchased || 0)}
+            />
+            <StatCard
+              icon={<Activity size={20} />}
+              label={t('客户累计消耗')}
+              value={renderQuota(stats.downstream_used_quota || 0)}
+            />
             <StatCard
               icon={<Users size={20} />}
               label={t('名下用户')}
@@ -478,19 +622,42 @@ const AgentDashboard = ({ t, onChanged }) => {
           ]}
         />
         <Button
-          icon={<Download size={16} />}
+          icon={<PackagePlus size={16} />}
           theme='solid'
+          type='primary'
+          onClick={() => setGenVisible(true)}
+        >
+          {t('生成卡密')}
+        </Button>
+        <Button
+          icon={<Download size={16} />}
           loading={exporting}
           onClick={exportUnused}
         >
           {t('导出未使用码')}
         </Button>
+        <Button
+          type='danger'
+          disabled={selectedRedIds.length === 0}
+          onClick={voidSelected}
+        >
+          {t('作废选中')}
+          {selectedRedIds.length > 0 ? ` (${selectedRedIds.length})` : ''}
+        </Button>
+        <Text type='tertiary' className='text-xs'>
+          {t('进货余额')}：{renderQuota(stockQuota)}
+        </Text>
       </div>
       <Table
         columns={redColumns}
         dataSource={reds}
         loading={redsLoading}
         rowKey='id'
+        rowSelection={{
+          selectedRowKeys: selectedRedIds,
+          onChange: (keys) => setSelectedRedIds(keys),
+          getCheckboxProps: (r) => ({ disabled: r.status !== 1 }),
+        }}
         pagination={{
           currentPage: redsPage,
           pageSize: PAGE_SIZE,
@@ -520,7 +687,17 @@ const AgentDashboard = ({ t, onChanged }) => {
             </li>
             <li>
               {t(
-                '向管理员采购兑换码，管理员划拨后会出现在"我的兑换码"中，你可在自己的商城加价出售。',
+                '在"进货"页提交进货订单并按缴费方式付款，管理员确认收款后额度进入你的进货余额。单笔进货越多折扣越低。',
+              )}
+            </li>
+            <li>
+              {t(
+                '在"我的兑换码"用进货余额生成卡密，自己定价、自己收款卖给客户；没卖出去的卡密可以作废，面值退回进货余额。',
+              )}
+            </li>
+            <li>
+              {t(
+                '客户兑换你的卡密后自动归属到你名下；已归属其他代理的客户不能兑换你的卡密。',
               )}
             </li>
             <li>
@@ -529,7 +706,9 @@ const AgentDashboard = ({ t, onChanged }) => {
               )}
             </li>
             <li>
-              {t('系统不做自动分佣，代理收益来自你自行采购与销售的差价。')}
+              {t(
+                '系统不做自动分佣，代理收益来自进货价与你自己定的零售价之间的差价。',
+              )}
             </li>
           </ol>
         </Paragraph>
@@ -578,8 +757,20 @@ const AgentDashboard = ({ t, onChanged }) => {
         <TabPane tab={t('我的用户')} itemKey='users'>
           {usersTab}
         </TabPane>
+        <TabPane tab={t('进货')} itemKey='purchase'>
+          <AgentPurchasePanel t={t} program={self?.program} />
+        </TabPane>
         <TabPane tab={t('我的兑换码')} itemKey='redemptions'>
           {redemptionsTab}
+        </TabPane>
+        <TabPane tab={t('余额明细')} itemKey='stocklogs'>
+          <div className='py-2'>
+            <AgentStockLogTable
+              t={t}
+              url='/api/agent/stock_logs'
+              refreshKey={stockLogKey}
+            />
+          </div>
         </TabPane>
         <TabPane tab={t('说明')} itemKey='help'>
           {helpTab}
@@ -610,6 +801,76 @@ const AgentDashboard = ({ t, onChanged }) => {
           />
         )}
       </SideSheet>
+
+      <Modal
+        title={t('生成卡密')}
+        visible={genVisible}
+        onCancel={() => setGenVisible(false)}
+        onOk={submitGenerate}
+        okText={t('生成')}
+        confirmLoading={genLoading}
+        width={520}
+      >
+        <Banner
+          type='info'
+          closeIcon={null}
+          className='!mb-3'
+          description={t('生成的卡密从进货余额中扣除。当前进货余额：{{q}}', {
+            q: renderQuota(stockQuota),
+          })}
+        />
+        <div className='space-y-3'>
+          <div>
+            <div className='text-sm mb-1'>
+              {t('卡密名称（最多 20 字，客户看不到）')}
+            </div>
+            <Input
+              value={genName}
+              onChange={setGenName}
+              maxLength={20}
+              placeholder={t('例如：12月 50元卡')}
+            />
+          </div>
+          <div className='flex gap-3'>
+            <div>
+              <div className='text-sm mb-1'>{t('单张面值（额度）')}</div>
+              <InputNumber
+                value={genAmount}
+                onChange={(v) => setGenAmount(Number(v) || 0)}
+                min={0}
+                precision={2}
+                style={{ width: 160 }}
+              />
+            </div>
+            <div>
+              <div className='text-sm mb-1'>{t('数量（最多 500）')}</div>
+              <InputNumber
+                value={genCount}
+                onChange={(v) => setGenCount(parseInt(v, 10) || 0)}
+                min={1}
+                max={500}
+                style={{ width: 140 }}
+              />
+            </div>
+          </div>
+          <div>
+            <div className='text-sm mb-1'>{t('过期时间（可选）')}</div>
+            <DatePicker
+              type='dateTime'
+              value={genExpired}
+              onChange={(v) => setGenExpired(v || null)}
+            />
+          </div>
+          <div className='text-sm'>
+            {t('合计扣除')}：<b>{renderQuota(genTotal)}</b>
+            {genTotal > stockQuota && (
+              <Text type='danger' className='ml-2'>
+                {t('进货余额不足')}
+              </Text>
+            )}
+          </div>
+        </div>
+      </Modal>
     </Card>
   );
 };

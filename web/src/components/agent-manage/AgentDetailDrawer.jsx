@@ -40,6 +40,7 @@ import {
   Typography,
 } from '@douyinfe/semi-ui';
 import { Copy, Download } from 'lucide-react';
+import AgentStockPanel from './AgentStockPanel';
 import {
   API,
   copy,
@@ -838,6 +839,14 @@ const AgentDetailDrawer = ({
         </TabPane>
         <TabPane tab={t('划拨记录')} itemKey='logs'>
           {logsTab}
+        </TabPane>
+        <TabPane tab={t('进货余额')} itemKey='stock'>
+          <AgentStockPanel
+            key={agent.id}
+            t={t}
+            agent={agent}
+            onChanged={onChanged}
+          />
         </TabPane>
         <TabPane tab={t('划拨兑换码')} itemKey='allocate'>
           {allocateTab}

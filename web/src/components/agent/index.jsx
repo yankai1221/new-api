@@ -34,6 +34,7 @@ import { API, isAdmin, showError, showSuccess } from '../../helpers';
 import { UserContext } from '../../context/User';
 import { StatusContext } from '../../context/Status';
 import AgentDashboard from './AgentDashboard';
+import AgentProgramIntro, { PaymentNotice, formatYuan } from './AgentProgram';
 
 const { Text, Title } = Typography;
 
@@ -52,6 +53,7 @@ const AgentCenter = () => {
   const [loading, setLoading] = useState(true);
   const [applyEnabled, setApplyEnabled] = useState(true);
   const [agent, setAgent] = useState(null); // 无记录为 null
+  const [program, setProgram] = useState(null); // 代理政策：建站费、缴费说明、进货档位
   const [showApplyForm, setShowApplyForm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formApi, setFormApi] = useState(null);
@@ -64,6 +66,7 @@ const AgentCenter = () => {
       if (success) {
         setApplyEnabled(!!data.apply_enabled);
         setAgent(data.agent || null);
+        setProgram(data.program || null);
       } else {
         showError(message);
       }
@@ -105,7 +108,7 @@ const AgentCenter = () => {
       });
       const { success, message } = res.data;
       if (success) {
-        showSuccess(t('申请已提交，请等待管理员审核'));
+        showSuccess(t('申请已提交，请按缴费方式缴纳建站服务费'));
         setShowApplyForm(false);
         await loadApplyStatus();
         await refreshSelf();
@@ -199,50 +202,53 @@ const AgentCenter = () => {
   );
 
   const applyFormCard = (
-    <Card className='!rounded-2xl shadow-sm border-0'>
-      {header}
-      <Form
-        getFormApi={setFormApi}
-        onSubmit={submitApply}
-        initValues={{
-          contact: agent?.contact || '',
-          apply_reason: agent?.apply_reason || '',
-        }}
-      >
-        <Form.Input
-          field='contact'
-          label={t('联系方式')}
-          placeholder={t('微信 / QQ / 电话，方便管理员联系你')}
-          maxLength={128}
-          showClear
-        />
-        <Form.TextArea
-          field='apply_reason'
-          label={t('申请说明')}
-          placeholder={t('简单说明你的推广渠道、预期规模等')}
-          autosize={{ minRows: 3, maxRows: 6 }}
-        />
-        <div className='mt-4'>
-          <Button
-            type='primary'
-            theme='solid'
-            htmlType='submit'
-            loading={submitting}
-          >
-            {t('提交申请')}
-          </Button>
-          {agent && agent.status === STATUS_REJECTED && (
+    <>
+      <AgentProgramIntro t={t} program={program} />
+      <Card className='!rounded-2xl shadow-sm border-0'>
+        {header}
+        <Form
+          getFormApi={setFormApi}
+          onSubmit={submitApply}
+          initValues={{
+            contact: agent?.contact || '',
+            apply_reason: agent?.apply_reason || '',
+          }}
+        >
+          <Form.Input
+            field='contact'
+            label={t('联系方式')}
+            placeholder={t('微信 / QQ / 电话，方便管理员联系你')}
+            maxLength={128}
+            showClear
+          />
+          <Form.TextArea
+            field='apply_reason'
+            label={t('申请说明')}
+            placeholder={t('简单说明你的推广渠道、预期规模等')}
+            autosize={{ minRows: 3, maxRows: 6 }}
+          />
+          <div className='mt-4'>
             <Button
-              theme='borderless'
-              className='!ml-2'
-              onClick={() => setShowApplyForm(false)}
+              type='primary'
+              theme='solid'
+              htmlType='submit'
+              loading={submitting}
             >
-              {t('返回')}
+              {t('提交开通申请')}
             </Button>
-          )}
-        </div>
-      </Form>
-    </Card>
+            {agent && agent.status === STATUS_REJECTED && (
+              <Button
+                theme='borderless'
+                className='!ml-2'
+                onClick={() => setShowApplyForm(false)}
+              >
+                {t('返回')}
+              </Button>
+            )}
+          </div>
+        </Form>
+      </Card>
+    </>
   );
 
   // 未申请
@@ -269,9 +275,17 @@ const AgentCenter = () => {
         {header}
         {renderStatusBanner(
           'warning',
-          t('申请审核中'),
-          t('您的代理申请正在审核中，请耐心等待管理员处理。'),
+          t('等待缴费开通'),
+          t(
+            '申请已提交。请按下方缴费方式缴纳建站服务费 {{fee}}，确认收款后管理员会为你开通代理。',
+            {
+              fee: formatYuan(program?.fee_amount),
+            },
+          ),
         )}
+        <div className='mt-3'>
+          <PaymentNotice t={t} text={program?.payment_notice} />
+        </div>
       </Card>,
     );
   }
