@@ -121,6 +121,7 @@ func GetAgentApply(c *gin.Context) {
 	common.ApiSuccess(c, gin.H{
 		"apply_enabled": common.AgentApplyEnabled,
 		"agent":         agent, // 无记录时为 null
+		"program":       agentProgramInfo(),
 	})
 }
 
@@ -199,13 +200,24 @@ func parseAgentIdParam(c *gin.Context) (int, bool) {
 	return id, true
 }
 
-// AdminApproveAgent 审核通过
+type agentApproveRequest struct {
+	FeePaid float64 `json:"fee_paid"` // 实收建站服务费（元）
+}
+
+// AdminApproveAgent 确认收费并开通
 func AdminApproveAgent(c *gin.Context) {
 	id, ok := parseAgentIdParam(c)
 	if !ok {
 		return
 	}
-	agent, err := model.ApproveAgent(id)
+	var req agentApproveRequest
+	if c.Request.ContentLength > 0 {
+		if err := c.ShouldBindJSON(&req); err != nil {
+			common.ApiError(c, err)
+			return
+		}
+	}
+	agent, err := model.ApproveAgent(id, req.FeePaid)
 	if err != nil {
 		common.ApiErrorMsg(c, err.Error())
 		return
@@ -274,8 +286,9 @@ func AdminEnableAgent(c *gin.Context) {
 }
 
 type agentCreateRequest struct {
-	UserId      int    `json:"user_id"`
-	AdminRemark string `json:"admin_remark"`
+	UserId      int     `json:"user_id"`
+	AdminRemark string  `json:"admin_remark"`
+	FeePaid     float64 `json:"fee_paid"`
 }
 
 // AdminCreateAgent 直接把某用户设为已通过代理（跳过申请）
@@ -289,7 +302,7 @@ func AdminCreateAgent(c *gin.Context) {
 		common.ApiErrorMsg(c, "请提供有效的用户 id")
 		return
 	}
-	agent, err := model.AdminCreateOrApproveAgent(req.UserId, strings.TrimSpace(req.AdminRemark))
+	agent, err := model.AdminCreateOrApproveAgent(req.UserId, strings.TrimSpace(req.AdminRemark), req.FeePaid)
 	if err != nil {
 		common.ApiErrorMsg(c, err.Error())
 		return

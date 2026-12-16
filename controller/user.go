@@ -1119,6 +1119,10 @@ func TopUp(c *gin.Context) {
 			common.ApiErrorI18n(c, i18n.MsgRedeemFailed)
 			return
 		}
+		if errors.Is(err, model.ErrRedeemAgentMismatch) {
+			common.ApiErrorMsg(c, err.Error())
+			return
+		}
 		common.ApiError(c, err)
 		return
 	}

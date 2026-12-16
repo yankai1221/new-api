@@ -27,6 +27,7 @@ type AgentStats struct {
 	AllocatedTotal          int64 `json:"allocated_total"`           // 划拨码总数
 	AllocatedUsed           int64 `json:"allocated_used"`            // 已使用
 	AllocatedUnused         int64 `json:"allocated_unused"`          // 未使用
+	DownstreamUsedQuota     int64 `json:"downstream_used_quota"`     // 名下用户累计消耗额度
 }
 
 // GetAgentStatsBatch 批量聚合多个代理的统计，分组查询避免 N+1
@@ -54,6 +55,22 @@ func GetAgentStatsBatch(agentUserIds []int) (map[int]*AgentStats, error) {
 	for _, r := range rows1 {
 		if s, ok := result[r.AgentId]; ok {
 			s.UserCount = r.Cnt
+		}
+	}
+
+	// 1b. 名下用户累计消耗
+	type kvSum struct {
+		AgentId int
+		Total   int64
+	}
+	var rows1b []kvSum
+	if err := DB.Model(&User{}).Select("agent_id, COALESCE(SUM(used_quota),0) as total").
+		Where("agent_id IN ?", agentUserIds).Group("agent_id").Scan(&rows1b).Error; err != nil {
+		return nil, err
+	}
+	for _, r := range rows1b {
+		if s, ok := result[r.AgentId]; ok {
+			s.DownstreamUsedQuota = r.Total
 		}
 	}
 

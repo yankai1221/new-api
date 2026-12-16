@@ -155,6 +155,13 @@ func SetApiRouter(router *gin.Engine) {
 			agentSelfRoute.GET("/users/:id/redemptions", controller.GetAgentUserRedemptions)
 			agentSelfRoute.GET("/redemptions", controller.GetAgentRedemptions)
 			agentSelfRoute.GET("/redemptions/export", controller.ExportAgentRedemptions)
+			agentSelfRoute.POST("/redemptions/generate", controller.AgentGenerateCodes)
+			agentSelfRoute.POST("/redemptions/void", controller.AgentVoidCodes)
+			agentSelfRoute.GET("/purchase/quote", controller.GetAgentPurchaseQuote)
+			agentSelfRoute.GET("/purchases", controller.ListAgentPurchases)
+			agentSelfRoute.POST("/purchases", controller.CreateAgentPurchase)
+			agentSelfRoute.POST("/purchases/:id/cancel", controller.CancelAgentPurchase)
+			agentSelfRoute.GET("/stock_logs", controller.ListAgentStockLogs)
 		}
 
 		// 代理商功能 —— 管理员侧。/api/admin 分组此前不存在，无路径冲突。
@@ -172,6 +179,13 @@ func SetApiRouter(router *gin.Engine) {
 			adminAgentRoute.POST("/:id/allocate", controller.AdminAllocateCodes)
 			adminAgentRoute.POST("/:id/revoke", controller.AdminRevokeCodes)
 			adminAgentRoute.GET("/:id/allocation_logs", controller.AdminGetAgentAllocationLogs)
+			adminAgentRoute.POST("/:id/purchase", controller.AdminDirectAgentPurchase)
+			adminAgentRoute.POST("/:id/stock_adjust", controller.AdminAdjustAgentStock)
+			adminAgentRoute.GET("/:id/stock_logs", controller.AdminGetAgentStockLogs)
+			adminAgentRoute.DELETE("/:id", controller.AdminDeleteAgent)
+			adminAgentRoute.GET("/purchases", controller.AdminListAgentPurchases)
+			adminAgentRoute.POST("/purchases/:id/confirm", controller.AdminConfirmAgentPurchase)
+			adminAgentRoute.POST("/purchases/:id/cancel", controller.AdminCancelAgentPurchase)
 		}
 
 		// 代理商功能 —— 管理员修改用户归属代理

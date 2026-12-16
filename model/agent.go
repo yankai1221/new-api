@@ -40,6 +40,8 @@ type Agent struct {
 	CreatedTime  int64   `json:"created_time" gorm:"bigint"`
 	UpdatedTime  int64   `json:"updated_time" gorm:"bigint"`
 	ApprovedTime int64   `json:"approved_time" gorm:"bigint"`
+	StockQuota   int64   `json:"stock_quota" gorm:"bigint;default:0"` // 进货余额（额度），用于自助生成卡密
+	FeePaid      float64 `json:"fee_paid" gorm:"default:0"`           // 开通时实收建站服务费（元）
 }
 
 // GetAgentCode 安全读取代理码
@@ -184,8 +186,11 @@ func ApplyAgent(userId int, contact, applyReason string) (*Agent, error) {
 	}
 }
 
-// ApproveAgent 审核通过：仅允许作用于待审核(1)。生成代理码（若尚无）。
-func ApproveAgent(id int) (*Agent, error) {
+// ApproveAgent 确认收费并开通：仅允许作用于待审核(1)。生成代理码（若尚无），记录实收建站服务费。
+func ApproveAgent(id int, feePaid float64) (*Agent, error) {
+	if feePaid < 0 {
+		return nil, errors.New("实收建站服务费不能小于 0")
+	}
 	agent, err := GetAgentById(id)
 	if err != nil {
 		return nil, err
@@ -207,6 +212,7 @@ func ApproveAgent(id int) (*Agent, error) {
 		"reject_reason": "",
 		"approved_time": now,
 		"updated_time":  now,
+		"fee_paid":      feePaid,
 	}
 	if err := DB.Model(&Agent{}).Where("id = ?", id).Updates(updates).Error; err != nil {
 		return nil, err
@@ -275,7 +281,10 @@ func EnableAgent(id int) (*Agent, error) {
 
 // AdminCreateOrApproveAgent 管理员直接把某用户设为已通过代理。
 // 已有记录（被拒/禁用/待审）则复用并置为已通过；已是已通过则报错。
-func AdminCreateOrApproveAgent(userId int, adminRemark string) (*Agent, error) {
+func AdminCreateOrApproveAgent(userId int, adminRemark string, feePaid float64) (*Agent, error) {
+	if feePaid < 0 {
+		return nil, errors.New("实收建站服务费不能小于 0")
+	}
 	if userId == 0 {
 		return nil, errors.New("user id 为空")
 	}
@@ -308,6 +317,7 @@ func AdminCreateOrApproveAgent(userId int, adminRemark string) (*Agent, error) {
 			CreatedTime:  now,
 			UpdatedTime:  now,
 			ApprovedTime: now,
+			FeePaid:      feePaid,
 		}
 		agent.setAgentCode(code)
 		if err := DB.Create(agent).Error; err != nil {
@@ -322,6 +332,7 @@ func AdminCreateOrApproveAgent(userId int, adminRemark string) (*Agent, error) {
 		"reject_reason": "",
 		"approved_time": now,
 		"updated_time":  now,
+		"fee_paid":      feePaid,
 	}
 	if adminRemark != "" {
 		updates["admin_remark"] = adminRemark

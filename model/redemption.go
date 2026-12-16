@@ -151,6 +151,20 @@ func Redeem(key string, userId int) (quota int, err error) {
 		if redemption.ExpiredTime != 0 && redemption.ExpiredTime < common.GetTimestamp() {
 			return errors.New("该兑换码已过期")
 		}
+		// 代理卡密的归属规则：无归属的用户兑换后归属该代理；已归属其他代理的用户不能兑换
+		if redemption.AgentId != 0 && redemption.AgentId != userId {
+			var u User
+			if err := tx.Select("id", "agent_id").Where("id = ?", userId).First(&u).Error; err != nil {
+				return err
+			}
+			if u.AgentId == 0 {
+				if err := tx.Model(&User{}).Where("id = ? AND agent_id = 0", userId).Update("agent_id", redemption.AgentId).Error; err != nil {
+					return err
+				}
+			} else if u.AgentId != redemption.AgentId {
+				return ErrRedeemAgentMismatch
+			}
+		}
 		err = tx.Model(&User{}).Where("id = ?", userId).Update("quota", gorm.Expr("quota + ?", redemption.Quota)).Error
 		if err != nil {
 			return err
@@ -163,6 +177,9 @@ func Redeem(key string, userId int) (quota int, err error) {
 	})
 	if err != nil {
 		common.SysError("redemption failed: " + err.Error())
+		if errors.Is(err, ErrRedeemAgentMismatch) {
+			return 0, ErrRedeemAgentMismatch
+		}
 		return 0, ErrRedeemFailed
 	}
 	RecordLog(userId, LogTypeTopup, fmt.Sprintf("通过兑换码充值 %s，兑换码ID %d", logger.LogQuota(redemption.Quota), redemption.Id))

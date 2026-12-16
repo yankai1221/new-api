@@ -7,6 +7,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/setting"
+	"github.com/QuantumNous/new-api/setting/agent_setting"
 	"github.com/QuantumNous/new-api/setting/config"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/performance_setting"
@@ -155,6 +156,9 @@ func InitOptionMap() {
 	common.OptionMap["TopUpLink"] = common.TopUpLink
 	common.OptionMap["RedemptionShopUrl"] = common.RedemptionShopUrl
 	common.OptionMap["AgentApplyEnabled"] = strconv.FormatBool(common.AgentApplyEnabled)
+	common.OptionMap[agent_setting.OptionFeeAmount] = agent_setting.FeeAmountString()
+	common.OptionMap[agent_setting.OptionPaymentNotice] = agent_setting.PaymentNotice()
+	common.OptionMap[agent_setting.OptionPurchaseTiers] = agent_setting.TiersJSON()
 	//common.OptionMap["ChatLink"] = common.ChatLink
 	//common.OptionMap["ChatLink2"] = common.ChatLink2
 	common.OptionMap["QuotaPerUnit"] = strconv.FormatFloat(common.QuotaPerUnit, 'f', -1, 64)
@@ -529,6 +533,8 @@ func updateOptionMap(key string, value string) (err error) {
 		common.TopUpLink = value
 	case "RedemptionShopUrl":
 		common.RedemptionShopUrl = value
+	case agent_setting.OptionFeeAmount, agent_setting.OptionPaymentNotice, agent_setting.OptionPurchaseTiers:
+		err = agent_setting.Apply(key, value)
 	//case "ChatLink":
 	//	common.ChatLink = value
 	//case "ChatLink2":

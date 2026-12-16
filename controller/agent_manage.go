@@ -31,6 +31,11 @@ func GetAgentSelf(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
+	totalPurchased, err := model.SumAgentPaidPurchase(userId)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
 	code := agent.GetAgentCode()
 	addr := strings.TrimRight(system_setting.ServerAddress, "/")
 	link := ""
@@ -39,12 +44,16 @@ func GetAgentSelf(c *gin.Context) {
 	}
 	// 显式字段，不含 admin_remark
 	common.ApiSuccess(c, gin.H{
-		"agent_code":     code,
-		"promotion_link": link,
-		"shop_url":       agent.ShopUrl,
-		"status":         agent.Status,
-		"contact":        agent.Contact,
-		"stats":          stats,
+		"agent_code":      code,
+		"promotion_link":  link,
+		"shop_url":        agent.ShopUrl,
+		"status":          agent.Status,
+		"contact":         agent.Contact,
+		"stats":           stats,
+		"stock_quota":     agent.StockQuota,
+		"total_purchased": totalPurchased,
+		"fee_paid":        agent.FeePaid,
+		"program":         agentProgramInfo(),
 	})
 }
 
