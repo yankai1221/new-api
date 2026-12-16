@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
+import React, { useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { history } from './history';
 
@@ -54,9 +54,11 @@ export const withRedirect = (path) => {
 
 export const AuthRedirect = ({ children }) => {
   const user = localStorage.getItem('user');
+  // 只在首次渲染时计算跳转目标：跳转后组件可能再渲染一次，那时地址栏已没有 redirect 参数，会被误跳回 /console
+  const [target] = useState(() => getSafeRedirect() || '/console');
 
   if (user) {
-    return <Navigate to={getSafeRedirect() || '/console'} replace />;
+    return <Navigate to={target} replace />;
   }
 
   return children;
