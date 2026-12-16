@@ -32,11 +32,31 @@ export function authHeader() {
   }
 }
 
+// 登录/注册后要回到的站内地址（?redirect=/console/agent）。只允许站内相对路径，防止被利用跳到外站。
+export const getSafeRedirect = (search = window.location.search) => {
+  try {
+    const r = new URLSearchParams(search).get('redirect') || '';
+    if (r.startsWith('/') && !r.startsWith('//') && !r.includes('\\')) {
+      return r;
+    }
+  } catch (e) {
+    // 忽略
+  }
+  return '';
+};
+
+// 在登录/注册页之间切换时带上 redirect 参数
+export const withRedirect = (path) => {
+  const r = getSafeRedirect();
+  if (!r) return path;
+  return `${path}${path.includes('?') ? '&' : '?'}redirect=${encodeURIComponent(r)}`;
+};
+
 export const AuthRedirect = ({ children }) => {
   const user = localStorage.getItem('user');
 
   if (user) {
-    return <Navigate to='/console' replace />;
+    return <Navigate to={getSafeRedirect() || '/console'} replace />;
   }
 
   return children;
