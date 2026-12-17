@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"strconv"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -153,10 +154,36 @@ func CacheGetRandomSatisfiedChannel(param *RetryParam) (*model.Channel, string, 
 			break
 		}
 	} else {
+		// 亲和命中的渠道失败后，重试回到最高优先级里还没试过的渠道，
+		// 避免会话亲和到低优先级渠道后，重试只能在低优先级里打转。
+		if param.GetRetry() > 0 && IsChannelAffinityUsed(param.Ctx) {
+			channel, err = model.GetRandomSatisfiedChannelExcluding(param.TokenGroup, param.ModelName, usedChannelIDs(param.Ctx))
+			if err != nil {
+				return nil, param.TokenGroup, err
+			}
+			if channel != nil {
+				return channel, selectGroup, nil
+			}
+			// 渠道都试过了，按原来的优先级规则继续重试
+		}
 		channel, err = model.GetRandomSatisfiedChannel(param.TokenGroup, param.ModelName, param.GetRetry())
 		if err != nil {
 			return nil, param.TokenGroup, err
 		}
 	}
 	return channel, selectGroup, nil
+}
+
+// usedChannelIDs 返回本次请求已经尝试过的渠道（relay 循环写入的 use_channel）。
+func usedChannelIDs(c *gin.Context) map[int]bool {
+	used := make(map[int]bool)
+	if c == nil {
+		return used
+	}
+	for _, s := range c.GetStringSlice("use_channel") {
+		if id, err := strconv.Atoi(s); err == nil {
+			used[id] = true
+		}
+	}
+	return used
 }

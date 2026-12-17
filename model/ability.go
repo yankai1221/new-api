@@ -143,6 +143,56 @@ func GetChannel(group string, model string, retry int) (*Channel, error) {
 	return &channel, err
 }
 
+func abilityPriority(a Ability) int64 {
+	if a.Priority == nil {
+		return 0
+	}
+	return *a.Priority
+}
+
+// getChannelExcludingFromDB 是 GetRandomSatisfiedChannelExcluding 不开内存缓存时的实现。
+func getChannelExcludingFromDB(group string, modelName string, excluded map[int]bool) (*Channel, error) {
+	var abilities []Ability
+	err := DB.Where(commonGroupCol+" = ? and model = ? and enabled = ?", group, modelName, true).
+		Order("priority DESC").Order("weight DESC").
+		Find(&abilities).Error
+	if err != nil {
+		return nil, err
+	}
+
+	var targets []Ability
+	for _, ability_ := range abilities {
+		if excluded[ability_.ChannelId] {
+			continue
+		}
+		if len(targets) > 0 && abilityPriority(ability_) != abilityPriority(targets[0]) {
+			break
+		}
+		targets = append(targets, ability_)
+	}
+	if len(targets) == 0 {
+		return nil, nil
+	}
+
+	weightSum := 0
+	for _, ability_ := range targets {
+		weightSum += int(ability_.Weight) + 10
+	}
+	weight := common.GetRandomInt(weightSum)
+	channelId := targets[len(targets)-1].ChannelId
+	for _, ability_ := range targets {
+		weight -= int(ability_.Weight) + 10
+		if weight < 0 {
+			channelId = ability_.ChannelId
+			break
+		}
+	}
+
+	channel := Channel{}
+	err = DB.First(&channel, "id = ?", channelId).Error
+	return &channel, err
+}
+
 func (channel *Channel) AddAbilities(tx *gorm.DB) error {
 	models_ := strings.Split(channel.Models, ",")
 	groups_ := strings.Split(channel.Group, ",")

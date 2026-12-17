@@ -114,7 +114,15 @@ func RecordLogWithAdminInfo(userId int, logType int, content string, adminInfo m
 	}
 }
 
+// PaymentMethodRedemption 兑换码充值在审计信息里的支付方式
+const PaymentMethodRedemption = "redemption"
+
 func RecordTopupLog(userId int, content string, callerIp string, paymentMethod string, callbackPaymentMethod string) {
+	recordTopupLogWithExtra(userId, content, callerIp, paymentMethod, callbackPaymentMethod, nil)
+}
+
+// recordTopupLogWithExtra 记录充值日志及审计信息，extra 中的字段会并入 admin_info。
+func recordTopupLogWithExtra(userId int, content string, callerIp string, paymentMethod string, callbackPaymentMethod string, extra map[string]interface{}) {
 	username, _ := GetUsernameById(userId, false)
 	adminInfo := map[string]interface{}{
 		"server_ip":               common.GetIp(),
@@ -123,6 +131,9 @@ func RecordTopupLog(userId int, content string, callerIp string, paymentMethod s
 		"payment_method":          paymentMethod,
 		"callback_payment_method": callbackPaymentMethod,
 		"version":                 common.Version,
+	}
+	for k, v := range extra {
+		adminInfo[k] = v
 	}
 	other := map[string]interface{}{
 		"admin_info": adminInfo,

@@ -636,6 +636,15 @@ func ShouldSkipRetryAfterChannelAffinityFailure(c *gin.Context) bool {
 	return meta.SkipRetry
 }
 
+// IsChannelAffinityUsed 本次请求的首选渠道是否由渠道亲和决定。
+func IsChannelAffinityUsed(c *gin.Context) bool {
+	if c == nil {
+		return false
+	}
+	_, ok := c.Get(ginKeyChannelAffinityLogInfo)
+	return ok
+}
+
 func MarkChannelAffinityUsed(c *gin.Context, selectedGroup string, channelID int) {
 	if c == nil || channelID <= 0 {
 		return

@@ -142,12 +142,10 @@ func GetRandomSatisfiedChannel(group string, model string, retry int) (*Channel,
 	targetPriority := int64(sortedUniquePriorities[retry])
 
 	// get the priority for the given retry number
-	var sumWeight = 0
 	var targetChannels []*Channel
 	for _, channelId := range channels {
 		if channel, ok := channelsIDM[channelId]; ok {
 			if channel.GetPriority() == targetPriority {
-				sumWeight += channel.GetWeight()
 				targetChannels = append(targetChannels, channel)
 			}
 		} else {
@@ -157,6 +155,19 @@ func GetRandomSatisfiedChannel(group string, model string, retry int) (*Channel,
 
 	if len(targetChannels) == 0 {
 		return nil, errors.New(fmt.Sprintf("no channel found, group: %s, model: %s, priority: %d", group, model, targetPriority))
+	}
+
+	return pickChannelByWeight(targetChannels)
+}
+
+// pickChannelByWeight 在同一优先级的渠道里按权重随机选一个。
+func pickChannelByWeight(targetChannels []*Channel) (*Channel, error) {
+	if len(targetChannels) == 0 {
+		return nil, errors.New("channel not found")
+	}
+	sumWeight := 0
+	for _, channel := range targetChannels {
+		sumWeight += channel.GetWeight()
 	}
 
 	// smoothing factor and adjustment
@@ -188,6 +199,53 @@ func GetRandomSatisfiedChannel(group string, model string, retry int) (*Channel,
 	}
 	// return null if no channel is not found
 	return nil, errors.New("channel not found")
+}
+
+// GetRandomSatisfiedChannelExcluding 从最高优先级开始选渠道，跳过 excluded 里的渠道；
+// 某个优先级的渠道都被跳过时降到下一档。所有渠道都被跳过时返回 nil, nil。
+// 用于渠道亲和命中的渠道失败后重试：让重试回到最高优先级里还没试过的渠道。
+func GetRandomSatisfiedChannelExcluding(group string, modelName string, excluded map[int]bool) (*Channel, error) {
+	if !common.MemoryCacheEnabled {
+		return getChannelExcludingFromDB(group, modelName, excluded)
+	}
+
+	channelSyncLock.RLock()
+	defer channelSyncLock.RUnlock()
+
+	channels := group2model2channels[group][modelName]
+	if len(channels) == 0 {
+		normalizedModel := ratio_setting.FormatMatchingModelName(modelName)
+		channels = group2model2channels[group][normalizedModel]
+	}
+
+	var candidates []*Channel
+	for _, channelId := range channels {
+		if excluded[channelId] {
+			continue
+		}
+		channel, ok := channelsIDM[channelId]
+		if !ok {
+			return nil, fmt.Errorf("数据库一致性错误，渠道# %d 不存在，请联系管理员修复", channelId)
+		}
+		candidates = append(candidates, channel)
+	}
+	if len(candidates) == 0 {
+		return nil, nil
+	}
+
+	topPriority := candidates[0].GetPriority()
+	for _, channel := range candidates[1:] {
+		if channel.GetPriority() > topPriority {
+			topPriority = channel.GetPriority()
+		}
+	}
+	var targetChannels []*Channel
+	for _, channel := range candidates {
+		if channel.GetPriority() == topPriority {
+			targetChannels = append(targetChannels, channel)
+		}
+	}
+	return pickChannelByWeight(targetChannels)
 }
 
 func CacheGetChannel(id int) (*Channel, error) {

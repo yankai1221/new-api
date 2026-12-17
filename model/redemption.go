@@ -126,7 +126,8 @@ func GetRedemptionById(id int) (*Redemption, error) {
 	return &redemption, err
 }
 
-func Redeem(key string, userId int) (quota int, err error) {
+// Redeem 兑换码充值。callerIp 为兑换用户的 IP，写入充值日志的审计信息。
+func Redeem(key string, userId int, callerIp string) (quota int, err error) {
 	if key == "" {
 		return 0, errors.New("未提供兑换码")
 	}
@@ -134,6 +135,7 @@ func Redeem(key string, userId int) (quota int, err error) {
 		return 0, errors.New("无效的 user id")
 	}
 	redemption := &Redemption{}
+	agentBound := false // 本次兑换是否把用户归属到了卡密所属代理
 
 	keyCol := "`key`"
 	if common.UsingPostgreSQL {
@@ -161,6 +163,7 @@ func Redeem(key string, userId int) (quota int, err error) {
 				if err := tx.Model(&User{}).Where("id = ? AND agent_id = 0", userId).Update("agent_id", redemption.AgentId).Error; err != nil {
 					return err
 				}
+				agentBound = true
 			} else if u.AgentId != redemption.AgentId {
 				return ErrRedeemAgentMismatch
 			}
@@ -182,7 +185,17 @@ func Redeem(key string, userId int) (quota int, err error) {
 		}
 		return 0, ErrRedeemFailed
 	}
-	RecordLog(userId, LogTypeTopup, fmt.Sprintf("通过兑换码充值 %s，兑换码ID %d", logger.LogQuota(redemption.Quota), redemption.Id))
+	extra := map[string]interface{}{
+		"redemption_id": redemption.Id,
+	}
+	if redemption.AgentId != 0 {
+		agentName, _ := GetUsernameById(redemption.AgentId, false)
+		extra["agent_id"] = redemption.AgentId
+		extra["agent_username"] = agentName
+		extra["agent_bound"] = agentBound
+	}
+	recordTopupLogWithExtra(userId, fmt.Sprintf("通过兑换码充值 %s，兑换码ID %d", logger.LogQuota(redemption.Quota), redemption.Id),
+		callerIp, PaymentMethodRedemption, "", extra)
 	return redemption.Quota, nil
 }
 
