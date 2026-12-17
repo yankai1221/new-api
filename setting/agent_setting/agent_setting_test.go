@@ -44,6 +44,9 @@ func TestResolveDiscountAndQuota(t *testing.T) {
 	if err != nil || q != 2500*500000 {
 		t.Fatalf("QuotaForPurchase=%v %v", q, err)
 	}
+	if q, _ := QuotaForPurchase(500, 0.9, 1, 500000); q != 277780000 {
+		t.Fatalf("500 元 9 折应到账 555.56 单位（277780000），实际 %d", q)
+	}
 	if _, err := QuotaForPurchase(2000, 0.5, 1, 500000); err == nil {
 		t.Fatal("低于 6 折应失败")
 	}

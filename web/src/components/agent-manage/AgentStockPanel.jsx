@@ -27,7 +27,11 @@ import {
   Typography,
 } from '@douyinfe/semi-ui';
 import { API, renderQuota, showError, showSuccess } from '../../helpers';
-import { displayAmountToQuota } from '../../helpers/quota';
+import {
+  displayAmountToQuota,
+  getQuotaPerUnit,
+  quotaToDisplayAmount,
+} from '../../helpers/quota';
 import AgentStockLogTable from '../agent/AgentStockLogTable';
 import { formatYuan } from '../agent/AgentProgram';
 
@@ -92,7 +96,16 @@ const AgentStockPanel = ({ t, agent, onChanged }) => {
   };
 
   const adjust = () => {
-    const change = displayAmountToQuota(adjAmount);
+    let change = displayAmountToQuota(adjAmount);
+    // 余额可能带有界面上看不到的零头（如 49.9956 显示为 50.00）：
+    // 扣减额只比余额多出不到 0.01 时，按“扣减全部余额”处理
+    if (
+      change < 0 &&
+      -change > stock &&
+      -change - stock < getQuotaPerUnit() * 0.01
+    ) {
+      change = -stock;
+    }
     if (!change) {
       showError(t('请输入调整额度（正数增加，负数减少）'));
       return;
@@ -209,6 +222,14 @@ const AgentStockPanel = ({ t, agent, onChanged }) => {
             <div className='text-xs mb-1'>{t('原因（必填）')}</div>
             <Input value={adjRemark} onChange={setAdjRemark} maxLength={100} />
           </div>
+          <Button
+            disabled={!(stock > 0)}
+            onClick={() =>
+              setAdjAmount(-Math.round(quotaToDisplayAmount(stock) * 100) / 100)
+            }
+          >
+            {t('填入全部余额')}
+          </Button>
           <Button onClick={adjust}>{t('调整')}</Button>
         </div>
       </Card>

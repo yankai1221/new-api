@@ -289,6 +289,8 @@ func ValidateDiscount(d float64) error {
 
 // QuotaForPurchase 计算进货到账额度：金额 ÷ 充值价格(元/每单位) ÷ 折扣 × 每单位额度。
 // price 为系统“充值价格”（Price），quotaPerUnit 为 QuotaPerUnit。
+// 到账金额先四舍五入到 0.01 个单位（如 500 元 9 折 = 555.56 美元），
+// 避免出现 555.5555… 这种界面显示不全、扣减时“差一点不够”的零头。
 func QuotaForPurchase(amount, discount, price, quotaPerUnit float64) (int64, error) {
 	if amount <= 0 {
 		return 0, errors.New("进货金额必须大于 0")
@@ -299,7 +301,8 @@ func QuotaForPurchase(amount, discount, price, quotaPerUnit float64) (int64, err
 	if price <= 0 || quotaPerUnit <= 0 {
 		return 0, errors.New("系统充值价格或单位额度未配置")
 	}
-	q := math.Round(amount / price / discount * quotaPerUnit)
+	units := math.Round(amount/price/discount*100) / 100
+	q := math.Round(units * quotaPerUnit)
 	if q <= 0 || q > float64(math.MaxInt32)*1000 {
 		return 0, errors.New("进货金额超出范围")
 	}
