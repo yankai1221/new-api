@@ -50,19 +50,8 @@ const PageLayout = () => {
   const { i18n } = useTranslation();
   const location = useLocation();
 
-  const cardProPages = [
-    '/console/channel',
-    '/console/log',
-    '/console/redemption',
-    '/console/user',
-    '/console/token',
-    '/console/midjourney',
-    '/console/task',
-    '/console/models',
-    '/pricing',
-  ];
-
-  const shouldHideFooter = cardProPages.includes(location.pathname);
+  // 页脚（含开源声明入口）只在首页显示
+  const shouldHideFooter = location.pathname !== '/';
 
   const shouldInnerPadding =
     location.pathname.includes('/console') &&

@@ -19,9 +19,87 @@ For commercial licensing, please contact support@quantumnous.com
 
 import React, { useEffect, useState, useMemo, useContext } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Typography } from '@douyinfe/semi-ui';
+import { Modal, Typography } from '@douyinfe/semi-ui';
 import { getFooterHTML, getLogo, getSystemName } from '../../helpers';
 import { StatusContext } from '../../context/Status';
+
+// 自定义页脚 HTML 里写 <a href="#open-source">开源声明</a> 即可把入口放在任意位置；
+// 没写时在页脚右侧显示默认入口，保证开源声明始终可以打开。
+const CREDITS_ANCHOR = '#open-source';
+
+const creditLinkStyle = { color: 'var(--semi-color-link)' };
+
+// 开源声明弹窗：保留 New API / One API 的署名与 AGPL 许可证信息
+export const OpenSourceCreditsModal = ({ visible, onClose, systemName }) => {
+  const { t } = useTranslation();
+  return (
+    <Modal
+      title={t('开源声明')}
+      visible={visible}
+      onCancel={onClose}
+      footer={null}
+      centered
+      width={560}
+    >
+      <div className='text-sm leading-7 pb-4'>
+        <p>
+          {t('{{name}} 使用了经过修改的 New API。', {
+            name: systemName || 'New API',
+          })}
+        </p>
+        <p>Frontend design and development by New API contributors.</p>
+        <p>{t('前端由 New API 贡献者设计和开发。')}</p>
+        <p>
+          <a
+            href='https://github.com/QuantumNous/new-api'
+            target='_blank'
+            rel='noopener noreferrer'
+            style={creditLinkStyle}
+          >
+            New API
+          </a>{' '}
+          ©{' '}
+          <a
+            href='https://github.com/QuantumNous'
+            target='_blank'
+            rel='noopener noreferrer'
+            style={creditLinkStyle}
+          >
+            QuantumNous
+          </a>{' '}
+          | {t('基于')}{' '}
+          <a
+            href='https://github.com/songquanpeng/one-api'
+            target='_blank'
+            rel='noopener noreferrer'
+            style={creditLinkStyle}
+          >
+            One API
+          </a>{' '}
+          © 2023{' '}
+          <a
+            href='https://github.com/songquanpeng'
+            target='_blank'
+            rel='noopener noreferrer'
+            style={creditLinkStyle}
+          >
+            JustSong
+          </a>
+        </p>
+        <p>
+          <a
+            href='https://www.gnu.org/licenses/agpl-3.0.html'
+            target='_blank'
+            rel='noopener noreferrer'
+            style={creditLinkStyle}
+          >
+            {t('AGPL v3.0 协议')}
+          </a>
+        </p>
+      </div>
+    </Modal>
+  );
+};
 
 const FooterBar = () => {
   const { t } = useTranslation();
@@ -29,6 +107,23 @@ const FooterBar = () => {
   const systemName = getSystemName();
   const logo = getLogo();
   const [statusState] = useContext(StatusContext);
+  const [creditsVisible, setCreditsVisible] = useState(false);
+  const customHasCreditsLink = (footer || '').includes(
+    `href="${CREDITS_ANCHOR}"`,
+  );
+
+  const creditsLink = (
+    <a
+      href={CREDITS_ANCHOR}
+      onClick={(e) => {
+        e.preventDefault();
+        setCreditsVisible(true);
+      }}
+      className='!text-semi-color-text-2 hover:!text-semi-color-primary'
+    >
+      {t('开源声明')}
+    </a>
+  );
   const isDemoSiteMode = statusState?.status?.demo_site_enabled || false;
 
   const loadFooter = () => {
@@ -195,19 +290,7 @@ const FooterBar = () => {
             </Typography.Text>
           </div>
 
-          <div className='text-sm'>
-            <span className='!text-semi-color-text-1'>
-              {t('设计与开发由')}{' '}
-            </span>
-            <a
-              href='https://github.com/QuantumNous/new-api'
-              target='_blank'
-              rel='noopener noreferrer'
-              className='!text-semi-color-primary font-medium'
-            >
-              New API
-            </a>
-          </div>
+          <div className='text-sm'>{creditsLink}</div>
         </div>
       </footer>
     ),
@@ -218,33 +301,38 @@ const FooterBar = () => {
     loadFooter();
   }, []);
 
+  // 自定义页脚里的 <a href="#open-source"> 点击后打开开源声明弹窗（事件委托）
+  const onCustomFooterClick = (e) => {
+    const a = e.target.closest && e.target.closest('a');
+    if (a && a.getAttribute('href') === CREDITS_ANCHOR) {
+      e.preventDefault();
+      setCreditsVisible(true);
+    }
+  };
+
   return (
     <div className='w-full'>
       {footer ? (
         <footer className='relative h-auto py-4 px-6 md:px-24 w-full flex items-center justify-center overflow-hidden'>
           <div className='flex flex-col md:flex-row items-center justify-between w-full max-w-[1110px] gap-4'>
             <div
+              onClick={onCustomFooterClick}
               className='custom-footer na-cb6feafeb3990c78 text-sm !text-semi-color-text-1'
               dangerouslySetInnerHTML={{ __html: footer }}
             ></div>
-            <div className='text-sm flex-shrink-0'>
-              <span className='!text-semi-color-text-1'>
-                {t('设计与开发由')}{' '}
-              </span>
-              <a
-                href='https://github.com/QuantumNous/new-api'
-                target='_blank'
-                rel='noopener noreferrer'
-                className='!text-semi-color-primary font-medium'
-              >
-                New API
-              </a>
-            </div>
+            {!customHasCreditsLink && (
+              <div className='text-sm flex-shrink-0'>{creditsLink}</div>
+            )}
           </div>
         </footer>
       ) : (
         customFooter
       )}
+      <OpenSourceCreditsModal
+        visible={creditsVisible}
+        onClose={() => setCreditsVisible(false)}
+        systemName={systemName}
+      />
     </div>
   );
 };
