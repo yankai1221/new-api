@@ -20,6 +20,8 @@ func agentProgramInfo() gin.H {
 		"purchase_tiers":      agent_setting.Tiers(),
 		"min_purchase_amount": agent_setting.MinPurchaseAmount(),
 		"min_discount":        agent_setting.MinDiscount,
+		"contact_qrcode":      agent_setting.ContactQrcode(),
+		"contact_tip":         agent_setting.ContactTip(),
 	}
 }
 

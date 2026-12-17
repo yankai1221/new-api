@@ -284,7 +284,12 @@ const AgentCenter = () => {
           ),
         )}
         <div className='mt-3'>
-          <PaymentNotice t={t} text={program?.payment_notice} />
+          <PaymentNotice
+            t={t}
+            text={program?.payment_notice}
+            program={program}
+            contactDescription={t('缴纳建站服务费、开通代理，请联系客服。')}
+          />
         </div>
       </Card>,
     );

@@ -17,9 +17,9 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 
-import React from 'react';
-import { Card, Typography } from '@douyinfe/semi-ui';
-import { CheckCircle2 } from 'lucide-react';
+import React, { useState } from 'react';
+import { Button, Card, Modal, Typography } from '@douyinfe/semi-ui';
+import { CheckCircle2, Headphones } from 'lucide-react';
 
 const { Text } = Typography;
 
@@ -71,9 +71,81 @@ export const PurchaseTierTable = ({ t, tiers = [], highlightAmount }) => {
   );
 };
 
-// 缴费说明（保留换行）
-export const PaymentNotice = ({ t, text }) =>
-  text ? (
+// “联系客服”按钮：点击弹出客服微信二维码。后台未设置二维码时不显示。
+export const ContactServiceButton = ({
+  t,
+  program,
+  description,
+  size = 'default',
+  className = '',
+}) => {
+  const [visible, setVisible] = useState(false);
+  if (!program?.contact_qrcode) return null;
+  return (
+    <>
+      <Button
+        theme='solid'
+        type='primary'
+        size={size}
+        className={`!rounded-full ${className}`}
+        icon={<Headphones size={14} />}
+        onClick={() => setVisible(true)}
+      >
+        {t('联系客服')}
+      </Button>
+      <ContactServiceModal
+        t={t}
+        program={program}
+        visible={visible}
+        onClose={() => setVisible(false)}
+        description={description}
+      />
+    </>
+  );
+};
+
+// 客服二维码弹窗
+export const ContactServiceModal = ({
+  t,
+  program,
+  visible,
+  onClose,
+  description,
+}) => {
+  const qrcode = program?.contact_qrcode;
+  if (!qrcode) return null;
+  return (
+    <Modal
+      title={t('联系客服')}
+      visible={visible}
+      onCancel={onClose}
+      footer={null}
+      centered
+      width={360}
+    >
+      {description && (
+        <Text type='tertiary' className='block mb-3'>
+          {description}
+        </Text>
+      )}
+      <div className='flex flex-col items-center pb-4'>
+        <img
+          src={qrcode}
+          alt={t('客服二维码')}
+          className='w-56 h-56 object-contain rounded-lg'
+          style={{ border: '1px solid var(--semi-color-border)' }}
+        />
+        <Text type='tertiary' className='mt-3 text-sm text-center'>
+          {program?.contact_tip || t('扫码添加客服微信')}
+        </Text>
+      </div>
+    </Modal>
+  );
+};
+
+// 缴费说明（保留换行），后台设置了客服二维码时附带“联系客服”按钮
+export const PaymentNotice = ({ t, text, program, contactDescription }) =>
+  text || program?.contact_qrcode ? (
     <div
       className='rounded-xl px-3 py-2 text-sm'
       style={{
@@ -84,6 +156,16 @@ export const PaymentNotice = ({ t, text }) =>
     >
       <div className='font-medium mb-1'>{t('缴费方式')}</div>
       {text}
+      {program?.contact_qrcode && (
+        <div className='mt-2' style={{ whiteSpace: 'normal' }}>
+          <ContactServiceButton
+            t={t}
+            program={program}
+            size='small'
+            description={contactDescription}
+          />
+        </div>
+      )}
     </div>
   ) : null;
 
@@ -143,7 +225,12 @@ const AgentProgramIntro = ({ t, program }) => {
           </div>
           <PurchaseTierTable t={t} tiers={program.purchase_tiers} />
         </div>
-        <PaymentNotice t={t} text={program.payment_notice} />
+        <PaymentNotice
+          t={t}
+          text={program.payment_notice}
+          program={program}
+          contactDescription={t('缴纳建站服务费、开通代理，请联系客服。')}
+        />
       </div>
     </Card>
   );

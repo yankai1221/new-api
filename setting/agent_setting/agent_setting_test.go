@@ -11,9 +11,9 @@ func TestParseTiers(t *testing.T) {
 	bad := []string{
 		`[]`,
 		`not json`,
-		`[{"min_amount":500,"discount":0.5}]`,                                    // 低于 6 折
-		`[{"min_amount":500,"discount":1.2}]`,                                    // 高于 1
-		`[{"min_amount":0,"discount":0.9}]`,                                      // 金额为 0
+		`[{"min_amount":500,"discount":0.5}]`, // 低于 6 折
+		`[{"min_amount":500,"discount":1.2}]`, // 高于 1
+		`[{"min_amount":0,"discount":0.9}]`,   // 金额为 0
 		`[{"min_amount":500,"discount":0.9},{"min_amount":500,"discount":0.8}]`,  // 金额重复
 		`[{"min_amount":500,"discount":0.8},{"min_amount":2000,"discount":0.9}]`, // 买多反而贵
 	}
@@ -54,4 +54,26 @@ func TestResolveDiscountAndQuota(t *testing.T) {
 	if MinPurchaseAmount() != 500 {
 		t.Fatal("非法档位不应覆盖原设置")
 	}
+}
+
+func TestValidateContactQrcode(t *testing.T) {
+	ok := []string{"", "  ", "https://res.cloudinary.com/x/qr.png", "http://a.com/q.jpg", "/qr.png", "data:image/png;base64,iVBORw0KGgo="}
+	for _, s := range ok {
+		if err := ValidateContactQrcode(s); err != nil {
+			t.Errorf("%q 应通过: %v", s, err)
+		}
+	}
+	bad := []string{"javascript:alert(1)", "//evil.com/q.png", "data:image/png;base64,xx", "qr.png", "https://a.com/q.png\" onerror=\"x", "https://a.com/<q>.png", "data:image/svg+xml;base64,PHN2Zz4=", "data:image/png;base64,@@@"}
+	for _, s := range bad {
+		if err := ValidateContactQrcode(s); err == nil {
+			t.Errorf("%q 应被拒绝", s)
+		}
+	}
+	if err := Apply(OptionContactQrcode, " https://a.com/q.png "); err != nil || ContactQrcode() != "https://a.com/q.png" {
+		t.Fatalf("Apply 失败: %v %q", err, ContactQrcode())
+	}
+	if err := Apply(OptionContactQrcode, "javascript:x"); err == nil || ContactQrcode() != "https://a.com/q.png" {
+		t.Fatal("非法地址不应覆盖原值")
+	}
+	_ = Apply(OptionContactQrcode, "")
 }

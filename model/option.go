@@ -159,6 +159,8 @@ func InitOptionMap() {
 	common.OptionMap[agent_setting.OptionFeeAmount] = agent_setting.FeeAmountString()
 	common.OptionMap[agent_setting.OptionPaymentNotice] = agent_setting.PaymentNotice()
 	common.OptionMap[agent_setting.OptionPurchaseTiers] = agent_setting.TiersJSON()
+	common.OptionMap[agent_setting.OptionContactQrcode] = agent_setting.ContactQrcode()
+	common.OptionMap[agent_setting.OptionContactTip] = agent_setting.ContactTip()
 	//common.OptionMap["ChatLink"] = common.ChatLink
 	//common.OptionMap["ChatLink2"] = common.ChatLink2
 	common.OptionMap["QuotaPerUnit"] = strconv.FormatFloat(common.QuotaPerUnit, 'f', -1, 64)
@@ -533,7 +535,8 @@ func updateOptionMap(key string, value string) (err error) {
 		common.TopUpLink = value
 	case "RedemptionShopUrl":
 		common.RedemptionShopUrl = value
-	case agent_setting.OptionFeeAmount, agent_setting.OptionPaymentNotice, agent_setting.OptionPurchaseTiers:
+	case agent_setting.OptionFeeAmount, agent_setting.OptionPaymentNotice, agent_setting.OptionPurchaseTiers,
+		agent_setting.OptionContactQrcode, agent_setting.OptionContactTip:
 		err = agent_setting.Apply(key, value)
 	//case "ChatLink":
 	//	common.ChatLink = value

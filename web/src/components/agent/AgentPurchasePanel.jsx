@@ -38,6 +38,7 @@ import {
 } from '../../helpers';
 import {
   PaymentNotice,
+  ContactServiceModal,
   PurchaseTierTable,
   discountLabel,
   formatYuan,
@@ -114,6 +115,8 @@ const AgentPurchasePanel = ({ t, program, onChanged }) => {
     return () => clearTimeout(timer.current);
   }, [amount]);
 
+  const [contactOpen, setContactOpen] = useState(false);
+
   const submit = () => {
     if (!quote) {
       showError(quoteErr || t('请输入进货金额'));
@@ -149,6 +152,7 @@ const AgentPurchasePanel = ({ t, program, onChanged }) => {
           if (res.data.success) {
             showSuccess(t('进货订单已提交，请尽快付款'));
             setRemark('');
+            if (program?.contact_qrcode) setContactOpen(true);
             loadOrders(1);
           } else showError(res.data.message);
         } catch (e) {
@@ -288,9 +292,26 @@ const AgentPurchasePanel = ({ t, program, onChanged }) => {
           )}
         </div>
         <div className='mt-3'>
-          <PaymentNotice t={t} text={program?.payment_notice} />
+          <PaymentNotice
+            t={t}
+            text={program?.payment_notice}
+            program={program}
+            contactDescription={t(
+              '提交进货订单后请联系客服付款，确认收款后进货额度会自动到账。',
+            )}
+          />
         </div>
       </Card>
+
+      <ContactServiceModal
+        t={t}
+        program={program}
+        visible={contactOpen}
+        onClose={() => setContactOpen(false)}
+        description={t(
+          '进货订单已提交，请扫码联系客服付款，确认收款后进货额度会自动到账。',
+        )}
+      />
 
       <Card className='!rounded-xl' title={t('进货记录')}>
         <Table

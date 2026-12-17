@@ -2,6 +2,7 @@
 package agent_setting
 
 import (
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"math"
@@ -29,6 +30,10 @@ var (
 	feeAmount = 1098.0
 	// paymentNotice 缴费说明，展示在“成为代理”和“进货”页面
 	paymentNotice = "请联系客服缴费，确认收款后由管理员开通。"
+	// contactQrcode 客服微信二维码图片地址，为空时不显示“联系客服”按钮
+	contactQrcode = ""
+	// contactTip 二维码下方的提示文字
+	contactTip = "扫码添加客服微信，备注“代理”"
 	// tiers 按 MinAmount 升序
 	tiers = []PurchaseTier{
 		{MinAmount: 500, Discount: 0.9},
@@ -43,7 +48,13 @@ const (
 	OptionFeeAmount      = "AgentFeeAmount"
 	OptionPaymentNotice  = "AgentPaymentNotice"
 	OptionPurchaseTiers  = "AgentPurchaseTiers"
+	OptionContactQrcode  = "AgentContactQrcode"
+	OptionContactTip     = "AgentContactTip"
 	maxPaymentNoticeSize = 2000
+	maxContactQrcodeSize = 2000
+	// 后台直接上传的二维码以 data:image/...;base64 存储，限制约 400KB
+	maxContactQrcodeDataSize = 400 * 1024
+	maxContactTipSize        = 200
 )
 
 func FeeAmount() float64 {
@@ -56,6 +67,18 @@ func PaymentNotice() string {
 	mu.RLock()
 	defer mu.RUnlock()
 	return paymentNotice
+}
+
+func ContactQrcode() string {
+	mu.RLock()
+	defer mu.RUnlock()
+	return contactQrcode
+}
+
+func ContactTip() string {
+	mu.RLock()
+	defer mu.RUnlock()
+	return contactTip
 }
 
 // Tiers 返回档位副本（升序）
@@ -128,6 +151,49 @@ func ValidatePaymentNotice(s string) error {
 	return nil
 }
 
+// ValidateContactQrcode 二维码：可为空；可以是后台上传的 png/jpeg/gif/webp 图片（data URL），
+// 或 http(s) 图片地址，或站内以 / 开头的路径
+func ValidateContactQrcode(s string) error {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return nil
+	}
+	if strings.HasPrefix(s, "data:") {
+		if len(s) > maxContactQrcodeDataSize {
+			return errors.New("二维码图片太大，请压缩到 300KB 以内")
+		}
+		for _, prefix := range []string{"data:image/png;base64,", "data:image/jpeg;base64,", "data:image/jpg;base64,", "data:image/gif;base64,", "data:image/webp;base64,"} {
+			if strings.HasPrefix(s, prefix) {
+				if _, err := base64.StdEncoding.DecodeString(s[len(prefix):]); err != nil {
+					return errors.New("二维码图片数据损坏，请重新上传")
+				}
+				return nil
+			}
+		}
+		return errors.New("二维码图片只支持 png、jpg、gif、webp 格式")
+	}
+	if len(s) > maxContactQrcodeSize {
+		return fmt.Errorf("二维码图片地址不能超过 %d 个字符", maxContactQrcodeSize)
+	}
+	lower := strings.ToLower(s)
+	if strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "http://") ||
+		(strings.HasPrefix(s, "/") && !strings.HasPrefix(s, "//")) {
+		if strings.ContainsAny(s, " \"'<>") {
+			return errors.New("二维码图片地址不能包含空格、引号或尖括号")
+		}
+		return nil
+	}
+	return errors.New("二维码图片地址必须以 https:// 或 http:// 开头")
+}
+
+// ValidateContactTip 校验二维码提示文字长度
+func ValidateContactTip(s string) error {
+	if len([]rune(s)) > maxContactTipSize {
+		return fmt.Errorf("二维码提示文字不能超过 %d 字", maxContactTipSize)
+	}
+	return nil
+}
+
 // Apply 由选项表加载/更新时调用。校验失败返回错误且不修改当前值。
 func Apply(key, value string) error {
 	switch key {
@@ -154,6 +220,20 @@ func Apply(key, value string) error {
 		mu.Lock()
 		tiers = list
 		mu.Unlock()
+	case OptionContactQrcode:
+		if err := ValidateContactQrcode(value); err != nil {
+			return err
+		}
+		mu.Lock()
+		contactQrcode = strings.TrimSpace(value)
+		mu.Unlock()
+	case OptionContactTip:
+		if err := ValidateContactTip(value); err != nil {
+			return err
+		}
+		mu.Lock()
+		contactTip = value
+		mu.Unlock()
 	}
 	return nil
 }
@@ -169,6 +249,10 @@ func Validate(key, value string) error {
 	case OptionPurchaseTiers:
 		_, err := ParseTiers(value)
 		return err
+	case OptionContactQrcode:
+		return ValidateContactQrcode(value)
+	case OptionContactTip:
+		return ValidateContactTip(value)
 	}
 	return nil
 }

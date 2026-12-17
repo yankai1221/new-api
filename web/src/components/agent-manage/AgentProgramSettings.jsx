@@ -22,6 +22,7 @@ import {
   Banner,
   Button,
   Card,
+  Input,
   InputNumber,
   Spin,
   TextArea,
@@ -41,6 +42,8 @@ const AgentProgramSettings = ({ t }) => {
   const [fee, setFee] = useState(1098);
   const [notice, setNotice] = useState('');
   const [tiers, setTiers] = useState([]);
+  const [qrcode, setQrcode] = useState('');
+  const [contactTip, setContactTip] = useState('');
   const [original, setOriginal] = useState({});
 
   const load = async () => {
@@ -65,7 +68,11 @@ const AgentProgramSettings = ({ t }) => {
       setFee(Number.isFinite(f) ? f : 0);
       setNotice(n);
       setTiers(list);
+      setQrcode(map.AgentContactQrcode ?? '');
+      setContactTip(map.AgentContactTip ?? '');
       setOriginal({
+        AgentContactQrcode: map.AgentContactQrcode ?? '',
+        AgentContactTip: map.AgentContactTip ?? '',
         AgentFeeAmount: String(Number.isFinite(f) ? f : 0),
         AgentPaymentNotice: n,
         AgentPurchaseTiers: JSON.stringify(list),
@@ -116,6 +123,8 @@ const AgentProgramSettings = ({ t }) => {
       AgentFeeAmount: String(fee || 0),
       AgentPaymentNotice: notice || '',
       AgentPurchaseTiers: JSON.stringify(sorted),
+      AgentContactQrcode: (qrcode || '').trim(),
+      AgentContactTip: contactTip || '',
     };
     const changed = Object.keys(next).filter((k) => next[k] !== original[k]);
     if (changed.length === 0) {
@@ -138,6 +147,25 @@ const AgentProgramSettings = ({ t }) => {
     } finally {
       setSaving(false);
     }
+  };
+
+  // 选择本地图片，转成 data URL 存进设置（不依赖图床）
+  const pickQrcode = (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!/^image\/(png|jpe?g|gif|webp)$/.test(file.type)) {
+      showError(t('二维码图片只支持 png、jpg、gif、webp 格式'));
+      return;
+    }
+    if (file.size > 300 * 1024) {
+      showError(t('二维码图片太大，请压缩到 300KB 以内'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => setQrcode(String(reader.result || ''));
+    reader.onerror = () => showError(t('读取图片失败'));
+    reader.readAsDataURL(file);
   };
 
   if (loading) {
@@ -181,6 +209,76 @@ const AgentProgramSettings = ({ t }) => {
         <Text type='tertiary' className='text-xs'>
           {t('展示在“成为代理”和代理“进货”页面。')}
         </Text>
+      </Card>
+
+      <Card className='!rounded-xl' title={t('联系客服二维码')}>
+        <div className='flex gap-4 flex-wrap items-start'>
+          <div
+            className='w-36 h-36 rounded-xl flex items-center justify-center overflow-hidden shrink-0'
+            style={{
+              border: '1px dashed var(--semi-color-border)',
+              background: 'var(--semi-color-fill-0)',
+            }}
+          >
+            {qrcode ? (
+              <img
+                src={qrcode}
+                alt='qrcode'
+                className='w-full h-full object-contain'
+              />
+            ) : (
+              <Text type='tertiary' className='text-xs'>
+                {t('未设置')}
+              </Text>
+            )}
+          </div>
+          <div className='flex-1 min-w-[240px] space-y-2'>
+            <div className='flex gap-2 flex-wrap'>
+              <Button
+                onClick={() =>
+                  document.getElementById('agent-qrcode-file').click()
+                }
+              >
+                {t('上传二维码图片')}
+              </Button>
+              {qrcode && (
+                <Button type='danger' onClick={() => setQrcode('')}>
+                  {t('清除')}
+                </Button>
+              )}
+              <input
+                id='agent-qrcode-file'
+                type='file'
+                accept='image/png,image/jpeg,image/gif,image/webp'
+                style={{ display: 'none' }}
+                onChange={pickQrcode}
+              />
+            </div>
+            <Input
+              value={qrcode.startsWith('data:') ? '' : qrcode}
+              onChange={setQrcode}
+              disabled={qrcode.startsWith('data:')}
+              placeholder={
+                qrcode.startsWith('data:')
+                  ? t('已上传图片')
+                  : t('或填写图片地址，如 https://...png')
+              }
+            />
+            <Input
+              value={contactTip}
+              onChange={setContactTip}
+              maxLength={200}
+              placeholder={t(
+                '二维码下方提示文字，如：扫码添加客服微信，备注“代理”',
+              )}
+            />
+            <Text type='tertiary' className='text-xs block'>
+              {t(
+                '设置后，“成为代理”缴费说明和代理“进货”页面会出现“联系客服”按钮，点击弹出这个二维码；不设置则不显示按钮。图片不超过 300KB。',
+              )}
+            </Text>
+          </div>
+        </div>
       </Card>
 
       <Card className='!rounded-xl' title={t('进货折扣档位（按单笔进货金额）')}>

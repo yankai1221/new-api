@@ -244,7 +244,8 @@ func UpdateOption(c *gin.Context) {
 			})
 			return
 		}
-	case agent_setting.OptionFeeAmount, agent_setting.OptionPaymentNotice, agent_setting.OptionPurchaseTiers:
+	case agent_setting.OptionFeeAmount, agent_setting.OptionPaymentNotice, agent_setting.OptionPurchaseTiers,
+		agent_setting.OptionContactQrcode, agent_setting.OptionContactTip:
 		if err = agent_setting.Validate(option.Key, option.Value.(string)); err != nil {
 			c.JSON(http.StatusOK, gin.H{
 				"success": false,
