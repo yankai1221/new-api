@@ -301,6 +301,14 @@ const FooterBar = () => {
     loadFooter();
   }, []);
 
+  // 首次访问时本地还没有缓存页脚，等系统设置加载完成后再更新
+  const statusFooterHtml = statusState?.status?.footer_html;
+  useEffect(() => {
+    if (statusFooterHtml !== undefined && statusFooterHtml !== null) {
+      setFooter(statusFooterHtml);
+    }
+  }, [statusFooterHtml]);
+
   // 自定义页脚里的 <a href="#open-source"> 点击后打开开源声明弹窗（事件委托）
   const onCustomFooterClick = (e) => {
     const a = e.target.closest && e.target.closest('a');
@@ -317,7 +325,7 @@ const FooterBar = () => {
           <div className='flex flex-col md:flex-row items-center justify-between w-full max-w-[1110px] gap-4'>
             <div
               onClick={onCustomFooterClick}
-              className='custom-footer na-cb6feafeb3990c78 text-sm !text-semi-color-text-1'
+              className='custom-footer na-cb6feafeb3990c78 text-sm !text-semi-color-text-1 flex-1 min-w-0 w-full'
               dangerouslySetInnerHTML={{ __html: footer }}
             ></div>
             {!customHasCreditsLink && (

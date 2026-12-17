@@ -82,6 +82,12 @@ const PageLayout = () => {
       if (success) {
         statusDispatch({ type: 'set', payload: data });
         setStatusData(data);
+        // 首次访问时本地还没有缓存，拿到设置后立即更新标签页标题和图标
+        if (data.system_name) document.title = data.system_name;
+        if (data.logo) {
+          const linkElement = document.querySelector("link[rel~='icon']");
+          if (linkElement) linkElement.href = data.logo;
+        }
       } else {
         showError('Unable to connect to server');
       }
