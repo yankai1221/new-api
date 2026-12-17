@@ -647,7 +647,21 @@ export const useLogsData = () => {
           if (adminInfo.payment_method) {
             expandDataLocal.push({
               key: t('订单支付方式'),
-              value: adminInfo.payment_method,
+              value:
+                adminInfo.payment_method === 'redemption'
+                  ? t('兑换码')
+                  : adminInfo.payment_method,
+            });
+          }
+          if (adminInfo.agent_id) {
+            const agentName = adminInfo.agent_username
+              ? `${adminInfo.agent_username}（ID ${adminInfo.agent_id}）`
+              : `ID ${adminInfo.agent_id}`;
+            expandDataLocal.push({
+              key: t('兑换码归属代理'),
+              value: adminInfo.agent_bound
+                ? `${agentName}，${t('本次兑换后用户归属该代理')}`
+                : agentName,
             });
           }
           if (adminInfo.callback_payment_method) {
@@ -658,7 +672,10 @@ export const useLogsData = () => {
           }
           if (adminInfo.caller_ip) {
             expandDataLocal.push({
-              key: t('回调调用者IP'),
+              key:
+                adminInfo.payment_method === 'redemption'
+                  ? t('兑换IP')
+                  : t('回调调用者IP'),
               value: adminInfo.caller_ip,
             });
           }

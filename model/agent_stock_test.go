@@ -105,14 +105,28 @@ func TestAgentGenerateVoidAndRedeem(t *testing.T) {
 	assert.Equal(t, stock-3*int64(unit), stockOf(t, agentId))
 
 	// 无归属用户兑换 → 归属到该代理
-	q, err := Redeem(keys[0], 9111)
+	q, err := Redeem(keys[0], 9111, "1.2.3.4")
 	require.NoError(t, err)
 	assert.Equal(t, unit, q)
 	u, _ := GetUserById(9111, true)
 	assert.Equal(t, agentId, u.AgentId)
 
+	// 充值日志带审计信息：支付方式、兑换 IP、卡密归属代理、本次绑定
+	var topupLog Log
+	require.NoError(t, LOG_DB.Where("user_id = ? AND type = ?", 9111, LogTypeTopup).Order("id desc").First(&topupLog).Error)
+	assert.Equal(t, "1.2.3.4", topupLog.Ip)
+	var other map[string]map[string]interface{}
+	require.NoError(t, common.UnmarshalJsonStr(topupLog.Other, &other))
+	info := other["admin_info"]
+	agentUser, _ := GetUserById(agentId, false)
+	assert.Equal(t, PaymentMethodRedemption, info["payment_method"])
+	assert.Equal(t, "1.2.3.4", info["caller_ip"])
+	assert.Equal(t, float64(agentId), info["agent_id"])
+	assert.Equal(t, agentUser.Username, info["agent_username"])
+	assert.Equal(t, true, info["agent_bound"])
+
 	// 已归属其他代理的用户兑换 → 拒绝，卡密仍可用
-	_, err = Redeem(keys[1], 9112)
+	_, err = Redeem(keys[1], 9112, "")
 	assert.ErrorIs(t, err, ErrRedeemAgentMismatch)
 	var r Redemption
 	require.NoError(t, DB.Where("`key` = ?", keys[1]).First(&r).Error)
@@ -154,7 +168,7 @@ func TestDeleteAgent(t *testing.T) {
 	require.NoError(t, err)
 	keys, err := AgentGenerateCodes(agentId, 2, 500000, "卡", 0)
 	require.NoError(t, err)
-	_, err = Redeem(keys[0], 9111) // 9111 归属到代理
+	_, err = Redeem(keys[0], 9111, "") // 9111 归属到代理
 	require.NoError(t, err)
 	_, err = CreateAgentPurchaseOrder(agentId, 2000, "")
 	require.NoError(t, err)
@@ -177,4 +191,24 @@ func TestDeleteAgent(t *testing.T) {
 	// 删除后可以重新申请
 	_, err = ApplyAgent(agentId, "wx", "重新申请")
 	assert.NoError(t, err)
+}
+
+func TestRedeemPlainCodeTopupLog(t *testing.T) {
+	setupAgentStockTest(t)
+	code := Redemption{Key: "plain" + common.GetRandomString(27), Name: "普通卡", Quota: 500000, Status: common.RedemptionCodeStatusEnabled, CreatedTime: common.GetTimestamp()}
+	require.NoError(t, DB.Create(&code).Error)
+
+	_, err := Redeem(code.Key, 9111, "5.6.7.8")
+	require.NoError(t, err)
+
+	var topupLog Log
+	require.NoError(t, LOG_DB.Where("user_id = ? AND type = ?", 9111, LogTypeTopup).Order("id desc").First(&topupLog).Error)
+	var other map[string]map[string]interface{}
+	require.NoError(t, common.UnmarshalJsonStr(topupLog.Other, &other))
+	info := other["admin_info"]
+	assert.Equal(t, PaymentMethodRedemption, info["payment_method"])
+	assert.Equal(t, "5.6.7.8", info["caller_ip"])
+	assert.Equal(t, float64(code.Id), info["redemption_id"])
+	_, hasAgent := info["agent_username"]
+	assert.False(t, hasAgent, "普通兑换码不应写归属代理")
 }
